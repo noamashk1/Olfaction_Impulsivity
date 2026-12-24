@@ -100,6 +100,8 @@ class TkinterApp:
         self.btnUpdateGPIO.grid(row=0, column=1, padx=10, pady=10)
         self.btnUpdateEmail = tk.Button(self.left_frame_bottom, text="Update User Mail", command=self.update_user_mail)
         self.btnUpdateEmail.grid(row=0, column=2, padx=10, pady=10)
+        self.btnSaveData = tk.Button(self.left_frame_bottom, text="Save Data", command=self.save_data, state=tk.DISABLED)
+        self.btnSaveData.grid(row=0, column=3, padx=10, pady=10)
 
         # Create a Frame to hold the Treeview and Scrollbars
         self.tree_frame = tk.Frame(self.left_frame_top, width=600)
@@ -342,7 +344,28 @@ class TkinterApp:
             self.save_mice_list_txt()
             self.last_applied = self.collect_ui_state()
             self.refresh_ok_button()
-            
+            self.btnSaveData.config(state=tk.NORMAL)
+
+    def save_data(self):
+        self.btnSaveData.config(state=tk.DISABLED)
+        threading.Thread(target=self._save_data_worker, daemon=True).start()
+
+    def _save_data_worker(self):
+        try:
+            self.experiment.upload_data()
+            print("Save data: success")
+            self.root.after(0, self._save_data_done, True, "Data sent successfully.")
+        except Exception as e:
+            print(f"Save data failed: {e}")
+            self.root.after(0, self._save_data_done, False, str(e))
+
+    def _save_data_done(self, ok, message):
+        self.btnSaveData.config(state=tk.NORMAL)
+        if ok:
+            messagebox.showinfo("Save Data", message)
+        else:
+            messagebox.showerror("Save Data", f"Failed to send data:\n{message}")
+
     def save_mice_list_txt(self):
         folder_path = os.path.dirname(self.experiment.txt_file_path)
         mice_list_file_path = os.path.join(folder_path, "last_mice_list.txt")
