@@ -48,7 +48,6 @@ class Experiment:
         self.levels_df = levels_df  # Levels data
         self.mice_dict = mice_dict#self.create_mice(mice_dict)  # Mice data
         self.results = []  # List to store experiment results
-        self.stim_length = 2  ########## maybe need to make it for the user choosing
         self.txt_file_name = exp_name  # Name for the experiment text file
         self.txt_file_path = None  # Path to the experiment text file
         self.exp_folder_path =None

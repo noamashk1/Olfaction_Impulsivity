@@ -185,15 +185,17 @@ class TrialState(State):
     def __init__(self, fsm):
         super().__init__("trial", fsm)
         self.got_response = None
+        self.got_response_RD = None
         self.stop_threads = False
+        self.pre_rd_licks_enabled = False
         self.trial_thread = threading.Thread(target=self.run_trial)
         self.trial_thread.start()
 
     def run_trial(self):
-        self.fsm.current_trial.start_time = datetime.now().strftime('%H:%M:%S.%f')  # Get current time
+        self.fsm.current_trial.start_time = datetime.now().strftime('%H:%M:%S.%f')
+        mouse = self.fsm.current_trial.current_mouse
+        mouse.prepare_rd_for_trial(self.fsm.exp.exp_params)
         self.fsm.current_trial.calculate_stim()
-        # if self.fsm.exp.live_w.activate_window:
-        #    self.fsm.exp.live_w.update_trial_value(self.fsm.current_trial.current_value)
         current_value = self.fsm.current_trial.current_value
         current_stim = str(self.fsm.current_trial.current_stim_number)
         print(f"Trial value: {current_value}, Stimulus: {current_stim}")
@@ -201,56 +203,97 @@ class TrialState(State):
            self.fsm.exp.live_w.update_trial_value(current_value)
            self.fsm.exp.live_w.update_stimulus(current_stim)
 
-        stim_thread = threading.Thread(target=self.odor_stim, args=(lambda: self.stop_threads,))
-        input_thread = threading.Thread(target=self.receive_input, args=(lambda: self.stop_threads,))
-        
+        print("RD trial: pre-RD lick window")
+        stim_thread = threading.Thread(target=self.odor_stim_pre_RD, args=(lambda: self.stop_threads,))
+        input_thread = threading.Thread(target=self.receive_pre_RD_licks, args=(lambda: self.stop_threads,))
         stim_thread.start()
         input_thread.start()
-
-        while stim_thread.is_alive():
-            if self.got_response:
-                self.stop_threads = True
-                break
-            time.sleep(0.05)
-
         stim_thread.join()
         self.stop_threads = True
         input_thread.join()
-        if self.fsm.current_trial.score is None:
-            self.fsm.current_trial.score = self.evaluate_response()
-            print("score: " + self.fsm.current_trial.score)
-            if self.fsm.exp.live_w.activate_window:
-                self.fsm.exp.live_w.update_score(self.fsm.current_trial.score)
+        self.pre_rd_licks_enabled = False
 
-            # if self.fsm.current_trial.score == 'hit':
-            #     self.give_reward()
-            # elif self.fsm.current_trial.score == 'fa':
-            #     self.give_punishment()
+        self.stop_threads = False
+        self.got_response_RD = False
+        print("RD trial: RD window")
+        rd_duration = mouse.get_current_rd()
+        self.fsm.current_trial.rd_duration = rd_duration
+        print(f"RD duration for this trial: {rd_duration}")
+        rd_thread = threading.Thread(target=self.wait_rd, args=(rd_duration, lambda: self.stop_threads))
+        input_thread = threading.Thread(target=self.receive_input_RD, args=(lambda: self.stop_threads,))
+        rd_thread.start()
+        input_thread.start()
+        while rd_thread.is_alive():
+            if self.got_response_RD:
+                self.stop_threads = True
+                break
+            time.sleep(0.05)
+        rd_thread.join()
+        self.stop_threads = True
+        input_thread.join()
 
-            #### PROBABILISTIC OUTCOME START (delete this block laterrrrrrr) ################
-            outcome_given = ''
-            if self.fsm.current_trial.current_value in ('go', 'no-go'):
-                outcome_given = 'no'
-                system_response_probability = float(self.fsm.exp.exp_params["system_response_probability"]) / 100
-                if np.random.random() < system_response_probability:
-                    if self.fsm.current_trial.score == 'hit':
-                        self.give_reward()
-                        outcome_given = 'yes'
-                    elif self.fsm.current_trial.score == 'fa':
-                        self.give_punishment()
-                        outcome_given = 'yes'
-                else:
-                    print(f"system response withheld (probability {self.fsm.exp.exp_params['system_response_probability']}%)")
-            self.fsm.current_trial.outcome_given = outcome_given
-            #### PROBABILISTIC OUTCOME END #############################################
+        if self.got_response_RD:
+            self._handle_early_rd_response()
+        else:
+            self.stop_threads = False
+            start_limit = time.time()
+            response_window = int(self.fsm.exp.exp_params["time_to_lick_after_stim"])
+            print("RD trial: response window")
+            self.receive_input(
+                lambda: self.got_response or (time.time() - start_limit > response_window) or self.stop_threads,
+            )
+            if self.fsm.current_trial.score is None:
+                self.fsm.current_trial.score = self.evaluate_response()
+                print("score: " + self.fsm.current_trial.score)
+                if self.fsm.exp.live_w.activate_window:
+                    self.fsm.exp.live_w.update_score(self.fsm.current_trial.score)
+
+                #### PROBABILISTIC OUTCOME START (delete this block laterrrrrrr) ################
+                outcome_given = ''
+                if self.fsm.current_trial.current_value in ('go', 'no-go'):
+                    outcome_given = 'no'
+                    system_response_probability = float(self.fsm.exp.exp_params["system_response_probability"]) / 100
+                    if np.random.random() < system_response_probability:
+                        if self.fsm.current_trial.score == 'hit':
+                            self.give_reward()
+                            outcome_given = 'yes'
+                        elif self.fsm.current_trial.score == 'fa':
+                            self.give_punishment()
+                            outcome_given = 'yes'
+                    else:
+                        print(f"system response withheld (probability {self.fsm.exp.exp_params['system_response_probability']}%)")
+                self.fsm.current_trial.outcome_given = outcome_given
+                #### PROBABILISTIC OUTCOME END #############################################
+
+        rd_success = not bool(self.got_response_RD)
+        self.fsm.current_trial.RD_success = 'yes' if rd_success else 'no'
+        mouse.save_previous_trial(self.fsm.current_trial.current_value, rd_success)
 
         self.on_event('trial_over')
 
-    
+    def _handle_early_rd_response(self):
+        value = self.fsm.current_trial.current_value
+        if value == 'go':
+            score = 'early response - go'
+        elif value == 'no-go':
+            score = 'early response - no go'
+        else:
+            score = 'early response - catch'
+        self.fsm.current_trial.score = score
+        print("score: " + score)
+        if self.fsm.exp.live_w.activate_window:
+            self.fsm.exp.live_w.update_score(score)
+        if score == 'early response - go':
+            time.sleep(int(self.fsm.exp.exp_params["time_to_lick_after_stim"]))
+            self.fsm.current_trial.outcome_given = 'no'
+        elif score == 'early response - no go':
+            self.give_punishment()
+            self.fsm.current_trial.outcome_given = 'yes'
 
-    def odor_stim(self, stop):
+    def odor_stim_pre_RD(self, stop):
         stim_number = self.fsm.current_trial.current_stim_number
         stim_duration = float(self.fsm.exp.exp_params["open_odor_duration"])
+        extra_lick_time = float(self.fsm.exp.exp_params["pre_rd_extra_lick_duration"])
         odor_gpio = self.fsm.exp.GPIO_dict[stim_number]
         self.valve_on(odor_gpio)
         time.sleep(float(self.fsm.exp.exp_params["load_odor_duration"]))
@@ -258,40 +301,83 @@ class TrialState(State):
             self.valve_on(exit_odor_valve_pin)
             if self.fsm.exp.live_w.activate_window:
                 self.fsm.exp.live_w.toggle_indicator("stim", "on")
+            self.pre_rd_licks_enabled = True
             start_time = time.time()
             while time.time() - start_time < stim_duration:
-                if stop(): # self.got_response
-                    print("Early response detected — closing valve early")
+                if stop():
                     break
-                time.sleep(0.05)  # בדיקה כל 50ms
-
+                time.sleep(0.05)
         finally:
             self.valve_off(exit_odor_valve_pin)
             self.valve_off(odor_gpio)
             if self.fsm.exp.live_w.activate_window:
                 self.fsm.exp.live_w.toggle_indicator("stim", "off")
-        
-        time_to_lick = int(self.fsm.exp.exp_params["time_to_lick_after_stim"])
-        print("Valve closed. Waiting post-stim lick window...")
 
-        start_post = time.time()
-        while time.time() - start_post < time_to_lick:
-            if stop(): #self.got_response
-                print("Early response during post-stim window — skipping rest")
+        print("Valve closed. Waiting extra pre-RD lick time...")
+        start_extra = time.time()
+        while time.time() - start_extra < extra_lick_time:
+            if stop():
+                break
+            time.sleep(0.05)
+        self.pre_rd_licks_enabled = False
+
+    def wait_rd(self, rd_duration, stop):
+        print(f"Waiting RD for {rd_duration} sec...")
+        start_rd = time.time()
+        while time.time() - start_rd < rd_duration:
+            if stop():
+                print("Early response during RD")
                 return
             time.sleep(0.05)
+        print("RD window completed.")
+
+    def receive_pre_RD_licks(self, stop):
+        previous_lick_state = lgpio.gpio_read(h, lick_pin)
+        print('waiting for pre-RD licks...')
+        while not stop():
+            current_lick_state = lgpio.gpio_read(h, lick_pin)
+            if self.pre_rd_licks_enabled and current_lick_state == 1 and previous_lick_state == 0:
+                self.fsm.current_trial.add_pre_RD_lick()
+                if self.fsm.exp.live_w.activate_window:
+                    self.fsm.exp.live_w.toggle_indicator("lick", "on")
+                    time.sleep(0.01)
+                    self.fsm.exp.live_w.toggle_indicator("lick", "off")
+                print("pre-RD lick detected")
+            previous_lick_state = current_lick_state
+            time.sleep(0.01)
+
+    def receive_input_RD(self, stop):
+        counter = 0
+        self.got_response_RD = False
+        previous_lick_state = lgpio.gpio_read(h, lick_pin)
+        rd_lick_threshold = int(self.fsm.exp.exp_params["rd_lick_threshold"])
+        print('waiting for RD licks...')
+        while not stop():
+            current_lick_state = lgpio.gpio_read(h, lick_pin)
+            if current_lick_state == 1 and previous_lick_state == 0:
+                self.fsm.current_trial.add_lick_time_RD()
+                counter += 1
+                if self.fsm.exp.live_w.activate_window:
+                    self.fsm.exp.live_w.toggle_indicator("lick", "on")
+                    time.sleep(0.01)
+                    self.fsm.exp.live_w.toggle_indicator("lick", "off")
+                print("RD lick detected")
+                if counter >= rd_lick_threshold and not self.got_response_RD:
+                    self.got_response_RD = True
+                    print('RD threshold reached')
+                    break
+            previous_lick_state = current_lick_state
+            time.sleep(0.01)
+
+        if not self.got_response_RD:
+            print('no RD response')
+        print('num of RD licks: ' + str(counter))
 
     def receive_input(self, stop):
-        if self.fsm.exp.exp_params["lick_time_bin_size"] is not None:
-            time.sleep(int(self.fsm.exp.exp_params["lick_time_bin_size"]))
-        elif self.fsm.exp.exp_params["lick_time"] == "1":
-            pass
-        elif self.fsm.exp.exp_params["lick_time"] == "2":
-            time.sleep(int(self.fsm.exp.exp_params["stimulus_length"]))
-
         counter = 0
         self.got_response = False
-        previous_lick_state = 0  # Track previous state for edge detection
+        # Ignore a lick that is already held from the RD window.
+        previous_lick_state = lgpio.gpio_read(h, lick_pin)
         print('waiting for licks...')
         while not stop():
             current_lick_state = lgpio.gpio_read(h, lick_pin)

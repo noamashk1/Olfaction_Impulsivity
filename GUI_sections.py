@@ -16,6 +16,7 @@ from datetime import datetime
 from data_analysis import DataAnalysis
 from column_constants import ColumnNames
 import General_functions
+from mouse import restore_mice_rd_from_trial_file
 
 
 class TkinterApp:
@@ -88,8 +89,11 @@ class TkinterApp:
             command=self.get_parameters,
             bg=self.OK_COLOR_CLEAN,
             activebackground=self.OK_COLOR_CLEAN,
+            font=("Helvetica", 12, "bold"),
+            width=10,
+            height=2,
         )
-        self.ok_button.pack(pady=20)
+        self.ok_button.pack(side=tk.BOTTOM, pady=22, padx=20)
         self._bind_parameters_unapplied_tracking()
         self.mice_table.on_levels_changed = self.refresh_ok_button
         self.last_applied = self.collect_ui_state()
@@ -143,10 +147,9 @@ class TkinterApp:
     def _bind_parameters_unapplied_tracking(self):
         p = self.parameters_btns
         notify = self.refresh_ok_button
-        for var in (p.lick_time_display_option, p.start_trial_display_option, p.ITI_display_option):
+        for var in (p.start_trial_display_option, p.ITI_display_option):
             var.trace_add("write", notify)
         for entry in (
-            p.lick_time_bin_size_entry,
             p.start_trial_bin_size_entry,
             p.licks_entry,
             p.time_licks_entry,
@@ -156,6 +159,13 @@ class TkinterApp:
             p.timeout_punishment_entry,
             p.system_response_probability_entry,
             p.ITI_bin_size_entry,
+            p.pre_rd_extra_lick_entry,
+            p.rd_lick_threshold_entry,
+            p.expert_rd_entry,
+            p.learner_initial_rd_entry,
+            p.learner_rd_step_entry,
+            p.learner_rd_min_entry,
+            p.learner_rd_max_entry,
         ):
             entry.bind("<KeyRelease>", notify)
             entry.bind("<FocusOut>", notify)
@@ -163,8 +173,6 @@ class TkinterApp:
     def collect_ui_state(self):
         p = self.parameters_btns
         params = {
-            "lick_time": p.lick_time_display_option.get(),
-            "lick_time_bin_size": p.lick_time_bin_size_entry.get(),
             "start_trial_option": p.start_trial_display_option.get(),
             "start_trial_time": p.start_trial_bin_size_entry.get(),
             "lick_threshold": p.licks_entry.get(),
@@ -176,6 +184,13 @@ class TkinterApp:
             "system_response_probability": p.system_response_probability_entry.get(),
             "ITI": p.ITI_display_option.get(),
             "ITI_time": p.ITI_bin_size_entry.get(),
+            "pre_rd_extra_lick_duration": p.pre_rd_extra_lick_entry.get(),
+            "rd_lick_threshold": p.rd_lick_threshold_entry.get(),
+            "expert_rd_duration": p.expert_rd_entry.get(),
+            "learner_initial_rd": p.learner_initial_rd_entry.get(),
+            "learner_rd_step": p.learner_rd_step_entry.get(),
+            "learner_rd_minimum": p.learner_rd_min_entry.get(),
+            "learner_rd_maximum": p.learner_rd_max_entry.get(),
         }
         mice = self.mice_table
         mice_levels = {
@@ -183,7 +198,12 @@ class TkinterApp:
             for i, name in enumerate(mice.mice_list or [])
             if i < len(mice.option_vars)
         }
-        return {"params": params, "mice_levels": mice_levels}
+        mice_types = {
+            str(name): mice.type_vars[i].get()
+            for i, name in enumerate(mice.mice_list or [])
+            if i < len(mice.type_vars)
+        }
+        return {"params": params, "mice_levels": mice_levels, "mice_types": mice_types}
 
     def refresh_ok_button(self, *_args):
         if self.last_applied is None:
@@ -319,8 +339,6 @@ class TkinterApp:
 
             """Retrieve all user-selected parameters from the GUI."""
             parameters = {
-                "lick_time": self.parameters_btns.lick_time_display_option.get(),
-                "lick_time_bin_size": self.parameters_btns.lick_time_bin_size_entry.get() if self.parameters_btns.lick_time_display_option.get() == '3' else None,
                 "start_trial_option": self.parameters_btns.start_trial_display_option.get(),
                 "start_trial_time": self.parameters_btns.start_trial_bin_size_entry.get() if self.parameters_btns.start_trial_display_option.get() == '2' else None,
                 "lick_threshold": self.parameters_btns.licks_entry.get(),
@@ -332,7 +350,13 @@ class TkinterApp:
                 "system_response_probability": self.parameters_btns.system_response_probability_entry.get(),
                 "ITI": self.parameters_btns.ITI_display_option.get(),
                 "ITI_time": self.parameters_btns.ITI_bin_size_entry.get() if self.parameters_btns.ITI_display_option.get() == '2' else None,
-                "stimulus_length": self.experiment.stim_length,
+                "pre_rd_extra_lick_duration": self.parameters_btns.pre_rd_extra_lick_entry.get(),
+                "rd_lick_threshold": self.parameters_btns.rd_lick_threshold_entry.get(),
+                "expert_rd_duration": self.parameters_btns.expert_rd_entry.get(),
+                "learner_initial_rd": self.parameters_btns.learner_initial_rd_entry.get(),
+                "learner_rd_step": self.parameters_btns.learner_rd_step_entry.get(),
+                "learner_rd_minimum": self.parameters_btns.learner_rd_min_entry.get(),
+                "learner_rd_maximum": self.parameters_btns.learner_rd_max_entry.get(),
             }
             # Set parameters in the Experiment class
             self.experiment.set_levels_df(self.levels_df)
@@ -340,6 +364,11 @@ class TkinterApp:
             self.experiment.set_mice_dict(self.mice_table.mice_dict)
             self.experiment.run_live_window()
             self.experiment.set_parameters(parameters)
+            restore_mice_rd_from_trial_file(
+                self.experiment.mice_dict,
+                self.experiment.txt_file_path,
+                self.experiment.exp_params,
+            )
             self.save_parameters_txt()
             self.save_mice_list_txt()
             self.last_applied = self.collect_ui_state()
@@ -398,7 +427,7 @@ class TkinterApp:
             # Write Mice
             file.write("\nMice:\n")
             for key, value in self.experiment.mice_dict.items():
-                file.write(f"ID: {key}, Level:"+ value.get_level()+"\n")
+                file.write(f"ID: {key}, Level:"+ value.get_level()+", Type: "+ value.get_type()+"\n")
 
             # Write Parameters
             file.write("\nParameters:\n")

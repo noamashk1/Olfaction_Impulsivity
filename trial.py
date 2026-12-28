@@ -13,7 +13,11 @@ class Trial:
         self.score = None
         self.start_time = None
         self.current_stim_index = None
+        self.pre_RD_licks = []
+        self.licks_time_RD = []
         self.licks_time = []
+        self.rd_duration = None
+        self.RD_success = ''  # yes/no
         self.outcome_given = ''  # yes/no for go and no-go; empty for catch
 
     def update_current_mouse(self, new_mouse: 'Mouse'):
@@ -50,22 +54,35 @@ class Trial:
         self.current_stim_number = None
         self.start_time = None
         self.current_stim_index = None
+        self.pre_RD_licks = []
+        self.licks_time_RD = []
         self.licks_time = []
+        self.rd_duration = None
+        self.RD_success = ''  # yes/no
         self.outcome_given = ''  # yes/no for go and no-go; empty for catch
 
     def add_lick_time(self):
         current_datetime = datetime.now()
         self.licks_time.append(current_datetime.strftime('%H:%M:%S.%f'))
+
+    def add_pre_RD_lick(self):
+        current_datetime = datetime.now()
+        self.pre_RD_licks.append(current_datetime.strftime('%H:%M:%S.%f'))
+
+    def add_lick_time_RD(self):
+        current_datetime = datetime.now()
+        self.licks_time_RD.append(current_datetime.strftime('%H:%M:%S.%f'))
 # Function to write trial results
     def write_trial_to_csv(self, txt_file_name):
         # header = ['date', 'start time', 'end time', 'mouse ID', 'level', r'go\no-go','stim index', 'stim name','score', 'licks_time']
-        header = ['date', 'start time', 'end time', 'mouse ID', 'level', r'go\no-go','stim index', 'stim name','score', 'licks_time', 'outcome given']
+        header = ['date', 'start time', 'end time', 'mouse ID', 'level', 'Type', r'go\no-go','stim index', 'stim name','score', 'rd_duration', 'RD_success', 'pre_RD_licks', 'licks_time_RD', 'licks_time', 'outcome given']
         current_datetime = datetime.now()
         date = current_datetime.strftime('%Y-%m-%d')  # Get current date
         end_time = current_datetime.strftime('%H:%M:%S.%f')  # Get current time
         stim_name = self.current_stim_number
+        mouse_type = self.current_mouse.get_type()
         # trial_data = [date, self.start_time, end_time, self.current_mouse.id, self.current_mouse.level, self.current_value,self.current_stim_index,stim_name, self.score , self.licks_time]
-        trial_data = [date, self.start_time, end_time, self.current_mouse.id, self.current_mouse.level, self.current_value,self.current_stim_index,stim_name, self.score , self.licks_time, self.outcome_given]
+        trial_data = [date, self.start_time, end_time, self.current_mouse.id, self.current_mouse.level, mouse_type, self.current_value,self.current_stim_index,stim_name, self.score , self.rd_duration, self.RD_success, self.pre_RD_licks, self.licks_time_RD, self.licks_time, self.outcome_given]
         with open(txt_file_name, mode='a', newline='') as file:
             writer = csv.writer(file)
             # Check if the file is empty to write the header

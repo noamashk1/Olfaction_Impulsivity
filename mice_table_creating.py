@@ -19,6 +19,7 @@ class MainApp:
         self.mice_list = None
         self.mice_dict = None
         self.option_vars = []
+        self.type_vars = []
         self.on_levels_changed = None  # set by GUI to refresh OK unapplied state
         self.stop_event = threading.Event()
         self.serial_thread = None
@@ -252,12 +253,17 @@ class MainApp:
         tk.Label(self.miceTableFrame, text="Level", font=("Arial", 12, "bold"), borderwidth=2).grid(row=0, column=1,
                                                                                           sticky="nsew", padx=10,
                                                                                           pady=10)
+        tk.Label(self.miceTableFrame, text="Type", font=("Arial", 12, "bold"), borderwidth=2).grid(row=0, column=2,
+                                                                                          sticky="nsew", padx=10,
+                                                                                          pady=10)
         if self.mice_list:
             # Style configuration
             label_font = ("Arial", 10)
             entry_font = ("Arial", 10)
             # Populate the table
             self.option_vars = []
+            self.type_vars = []
+            mouse_types = ["Learner", "Expert"]
             for i, item in enumerate(self.mice_list):
                 # Create a label for each list item
                 label = tk.Label(self.miceTableFrame, text=item, font=label_font, borderwidth=0)
@@ -275,15 +281,28 @@ class MainApp:
                 option_menu.grid(row=i + 1, column=1, sticky="nsew", padx=5, pady=2)
                 self.option_vars.append(option_var)
 
+                type_var = tk.StringVar(value=mouse_types[0])
+                type_menu = tk.OptionMenu(
+                    self.miceTableFrame,
+                    type_var,
+                    mouse_types[0],
+                    *mouse_types[1:],
+                    command=self._notify_level_change,
+                )
+                type_menu.grid(row=i + 1, column=2, sticky="nsew", padx=5, pady=2)
+                self.type_vars.append(type_var)
+
             # Configure grid size weights for uniformity
             self.miceTableFrame.grid_columnconfigure(0, weight=1)  # Mouse column
             self.miceTableFrame.grid_columnconfigure(1, weight=0)  # Level column, keeping it narrower
+            self.miceTableFrame.grid_columnconfigure(2, weight=0)  # Type column
             for row in range(len(self.mice_list) + 1):
                 self.miceTableFrame.grid_rowconfigure(row, weight=0)  # No expansion for rows to keep height small
             self.set_mice_as_dict()
             self._notify_level_change()
         else:
             self.option_vars = []
+            self.type_vars = []
             self._notify_level_change()
 
 
@@ -293,11 +312,12 @@ class MainApp:
         for i in range(len(self.mice_list)):
             mouse_label = self.miceTableFrame.grid_slaves(row=i + 1, column=0)[0]  # Get label for Mouse
             selected_level = self.option_vars[i].get()  # Get the selected value from the stored StringVar
+            selected_type = self.type_vars[i].get() if i < len(self.type_vars) else "Learner"
 
             mouse_name = mouse_label.cget("text")  # Get the text of the label
 
-            # Add to dictionary: mouse name as key and selected level as value
-            data[mouse_name] = Mouse(mouse_name,selected_level)
+            # Add to dictionary: mouse name as key and Mouse object as value
+            data[mouse_name] = Mouse(mouse_name, selected_level, selected_type)
         self.mice_dict = data
         print(f"mice list: {list(data.keys())}")  # Display the dictionary
 
