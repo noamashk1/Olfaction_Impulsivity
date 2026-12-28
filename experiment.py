@@ -22,7 +22,7 @@ import shutil
 import General_functions
 
 
-###  use those commands on terminal to push changes to git
+###  use those commands on terminal to push changes to git. 
 
 # cd /home/educage/Projects/olfactocage
 # git add .
