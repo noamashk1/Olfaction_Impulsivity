@@ -155,6 +155,9 @@ class ParametersApp:
             font=("Helvetica", 13, "bold"),
         ).pack(anchor=tk.W, padx=18, pady=(8, 2))
         self.expert_rd_entry = self._add_rd_entry("RD duration (sec):", "1")
+        self.expert_rd_sd_entry = self._add_rd_entry("RD SD (sec):", "0.1")
+        self.expert_rd_min_entry = self._add_rd_entry("minimum RD (sec):", "0.06")
+        self.expert_rd_max_entry = self._add_rd_entry("maximum RD (sec):", "2")
 
         tk.Label(
             self.content,

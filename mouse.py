@@ -1,5 +1,6 @@
 import csv
 import os
+import random
 import level
 class Mouse:
     def __init__(self, mouse_id: str, level: str, mouse_type: str = "Learner"):
@@ -37,7 +38,12 @@ class Mouse:
 
     def prepare_rd_for_trial(self, exp_params):
         if self.is_expert():
-            self.current_rd = float(exp_params["expert_rd_duration"])
+            mean_rd = float(exp_params["expert_rd_duration"])
+            rd_sd = float(exp_params.get("expert_rd_sd", 0) or 0)
+            minimum = float(exp_params.get("expert_rd_minimum", 0.06))
+            maximum = float(exp_params.get("expert_rd_maximum", 2))
+            sampled_rd = random.gauss(mean_rd, rd_sd) if rd_sd > 0 else mean_rd
+            self.current_rd = min(maximum, max(minimum, round(sampled_rd, 4)))
             return self.current_rd
 
         if self.current_rd is None:
